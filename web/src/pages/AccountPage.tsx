@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { trackEvent } from "../analytics/pendo";
 import { usersApi } from "../api/users";
 import { useAuth } from "../auth/AuthContext";
 
@@ -19,7 +20,15 @@ export function AccountPage() {
     setSaving(true);
     setMessage(null);
     try {
-      updateUser(await usersApi.update(user.id, { name: name.trim(), email: email.trim() }));
+      const changes = { name: name.trim(), email: email.trim() };
+      updateUser(await usersApi.update(user.id, changes));
+      // Track Event: the API saved the new name or email and the header shows the new details.
+      trackEvent("Profile updated", {
+        name_changed: changes.name !== user.name,
+        email_changed: changes.email !== user.email,
+        user_role: user.role,
+        account_plan: account.plan,
+      });
       setMessage("Profile saved.");
     } catch (e) {
       setMessage((e as Error).message);
