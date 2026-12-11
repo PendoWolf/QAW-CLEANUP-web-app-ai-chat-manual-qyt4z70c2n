@@ -1,4 +1,5 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { trackEvent } from "../analytics/pendo";
 import { authApi, type Account, type User } from "../api/auth";
 import { clearSession, readSession, saveSession } from "./session";
 
@@ -16,6 +17,8 @@ const AuthContext = createContext<AuthState | null>(null);
 /** Holds the signed-in user and their account (company), and signs in and out against the Tripwise API. */
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState(readSession);
+  // Set by signIn, so the "Signed in" Track Event is sent once the new user is identified.
+  const pendingSignIn = useRef(false);
 
   // Identify the signed-in user and their account with Novus by Pendo: after sign-in, after a
   // reload restores the saved session, and after the user edits their profile.
@@ -36,17 +39,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         plan: account.plan,
       },
     });
+    // Track Event: the API accepted the credentials, the session was saved, and the user was
+    // identified above, so the event is attributed to them rather than to an anonymous visitor.
+    if (pendingSignIn.current) {
+      pendingSignIn.current = false;
+      trackEvent("Signed in", {
+        user_role: user.role,
+        account_plan: account.plan,
+      });
+    }
   }, [session]);
 
   const signIn = useCallback(async (email: string, password: string) => {
     const signedIn = await authApi.signIn(email, password);
     saveSession(signedIn);
+    pendingSignIn.current = true;
     setSession(signedIn);
   }, []);
 
   const signOut = useCallback(async () => {
+    const ending = readSession();
     try {
       await authApi.signOut();
+      // Track Event: the API ended the session. Sent here, before Pendo's session is cleared in the
+      // finally block, so the event is attributed to the visitor who signed out. Not sent when the
+      // API call fails.
+      trackEvent("Signed out", {
+        user_role: ending?.user.role ?? "unknown",
+        account_plan: ending?.account.plan ?? "unknown",
+      });
     } finally {
       clearSession();
       setSession(null);
