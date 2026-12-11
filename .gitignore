@@ -5,3 +5,8 @@ build/
 .env.local
 .DS_Store
 *.tsbuildinfo
+
+# Novus by Pendo build tracking: generated before each build by `pendo build create`.
+# The manifest is private and must never be committed or published.
+web/.pendo-build/
+web/src/pendo-build.js
